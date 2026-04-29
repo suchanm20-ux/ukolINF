@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <title>Count Masters Duel: High Contrast</title>
+    <style>
+        body {
+            margin: 0; background: #111; color: white;
+            font-family: 'Arial Black', sans-serif; overflow: hidden;
+            display: flex; height: 100vh; user-select: none;
+        }
+
+        .player-half {
+            flex: 1; position: relative; overflow: hidden;
+            border: 4px solid #333; background: #1a1a1a;
+        }
+
+        .track {
+            position: absolute; width: 100%; height: 100%;
+            background: 
+                linear-gradient(90deg, transparent 48%, #333 48%, #333 52%, transparent 52%),
+                repeating-linear-gradient(#1a1a1a 0, #1a1a1a 80px, #222 80px, #222 160px);
+        }
+
+        /* BRÁNY - Vylepšená čitelnost */
+        .gate {
+            position: absolute; width: 46%; height: 110px;
+            background: #ffffff; border: 8px solid #000;
+            color: #000; font-size: 3.2rem; border-radius: 20px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 10px 0 rgba(0,0,0,0.4);
+            z-index: 5; font-weight: 900;
+            text-shadow: none;
+        }
+
+        /* Barevné rozlišení pro rychlou orientaci */
+        .gate-plus { background: #e0f0ff; border-color: #0088ff; }
+        .gate-mult { background: #e0ffe0; border-color: #00cc44; }
+        .gate-neg  { background: #ffe0e0; border-color: #ff3333; }
+
+        .crowd-container {
+            position: absolute; bottom: 100px; left: 50%;
+            transform: translateX(-50%); width: 140px;
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 4px;
+            z-index: 10;
+        }
+
+        .stickman { width: 14px; height: 22px; border-radius: 4px; }
+        .p1-color { background: #00d2ff; box-shadow: 0 0 10px #00d2ff; }
+        .p2-color { background: #00ff88; box-shadow: 0 0 10px #00ff88; }
+
+        .score-ui {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            background: #000; padding: 10px 30px;
+            border-radius: 15px; border: 4px solid #444; font-size: 1.6rem;
+            z-index: 20; text-align: center; min-width: 140px;
+        }
+
+        #overlay, #win-screen {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.95);
+            display: flex; flex-direction: column; align-items: center;
+            justify-content: center; z-index: 100; text-align: center;
+        }
+
+        button {
+            padding: 25px 70px; font-size: 2.8rem; background: #ff0055;
+            color: white; border: none; border-radius: 20px; cursor: pointer;
+            font-family: inherit; margin-top: 20px; box-shadow: 0 10px 0 #903;
+        }
+        button:active { transform: translateY(5px); box-shadow: 0 5px 0 #903; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <h1 style="font-size: 5rem; color: #ff0055; margin: 0;">SUDDEN DEATH</h1>
+        <p style="font-size: 1.8rem;">P1: [A][D] | P2: [ŠIPKY]</p>
+        <button onclick="startGame()">START</button>
+    </div>
+
+    <div id="win-screen" style="display:none">
+        <h1 id="winner-msg" style="font-size: 5rem;"></h1>
+        <button onclick="location.reload()">RESTART</button>
+    </div>
+
+    <div class="player-half">
+        <div class="score-ui">MODRÝ<br><span id="val-p1">5</span></div>
+        <div class="track" id="track-p1"></div>
+        <div class="crowd-container" id="crowd-p1"></div>
+    </div>
+
+    <div class="player-half">
+        <div class="score-ui">ZELENÝ<br><span id="val-p2">5</span></div>
+        <div class="track" id="track-p2"></div>
+        <div class="crowd-container" id="crowd-p2"></div>
+    </div>
+
+    <script>
+        const game = { active: false, speed: 10, distance: 0, finish: 22000, keys: {} };
+        const p1 = { id: 'p1', x: 50, count: 5, gates: [], color: 'p1-color' };
+        const p2 = { id: 'p2', x: 50, count: 5, gates: [], color: 'p2-color' };
+
+        const operations = [
+            { type: 'plus', val: 1, txt: '+1', c: 'gate-plus' }, { type: 'plus', val: 2, txt: '+2', c: 'gate-plus' },
+            { type: 'plus', val: 5, txt: '+5', c: 'gate-plus' }, { type: 'plus', val: 7, txt: '+7', c: 'gate-plus' },
+            { type: 'plus', val: 10, txt: '+10', c: 'gate-plus' }, { type: 'plus', val: 12, txt: '+12', c: 'gate-plus' },
+            { type: 'mult', val: 3, txt: 'x3', c: 'gate-mult' }, { type: 'div', val: 3, txt: ':3', c: 'gate-neg' },
+            { type: 'minus', val: 1, txt: '-1', c: 'gate-neg' }, { type: 'minus', val: 3, txt: '-3', c: 'gate-neg' },
+            { type: 'minus', val: 4, txt: '-4', c: 'gate-neg' }, { type: 'minus', val: 6, txt: '-6', c: 'gate-neg' },
+            { type: 'minus', val: 8, txt: '-8', c: 'gate-neg' }, { type: 'minus', val: 10, txt: '-10', c: 'gate-neg' }
+        ];
+
+        function startGame() {
+            document.getElementById('overlay').style.display = 'none';
+            game.active = true;
+            [p1, p2].forEach(p => {
+                const track = document.getElementById('track-' + p.id);
+                for (let i = 1; i <= 20; i++) {
+                    const y = i * 1100;
+                    const op1 = operations[Math.floor(Math.random() * operations.length)];
+                    const op2 = operations[Math.floor(Math.random() * operations.length)];
+                    [ {op: op1, l: '2%'}, {op: op2, l: '52%'} ].forEach(side => {
+                        const el = document.createElement('div');
+                        el.className = `gate ${side.op.c}`;
+                        el.style.bottom = y + 'px'; el.style.left = side.l;
+                        el.innerText = side.op.txt;
+                        track.appendChild(el);
+                        p.gates.push({ el, y, type: side.op.type, val: side.op.val, hit: false, leftSide: side.l === '2%' });
+                    });
+                }
+                updateVisuals(p);
+            });
+            requestAnimationFrame(update);
+        }
+
+        function updateVisuals(p) {
+            document.getElementById('val-' + p.id).innerText = p.count;
+            const container = document.getElementById('crowd-' + p.id);
+            container.innerHTML = '';
+            if (p.count > 0) {
+                for(let i=0; i<Math.min(p.count, 50); i++) {
+                    const s = document.createElement('div');
+                    s.className = 'stickman ' + p.color;
+                    container.appendChild(s);
+                }
+            }
+        }
+
+        function update() {
+            if (!game.active) return;
+            game.distance += game.speed;
+
+            [p1, p2].forEach(p => {
+                document.getElementById('track-' + p.id).style.transform = `translateY(${game.distance}px)`;
+                if (p.id === 'p1') {
+                    if (game.keys['a'] && p.x > 10) p.x -= 2.5;
+                    if (game.keys['d'] && p.x < 90) p.x += 2.5;
+                } else {
+                    if (game.keys['arrowleft'] && p.x > 10) p.x -= 2.5;
+                    if (game.keys['arrowright'] && p.x < 90) p.x += 2.5;
+                }
+                document.getElementById('crowd-' + p.id).style.left = p.x + '%';
+
+                p.gates.forEach(g => {
+                    if (!g.hit) {
+                        const gateCurrentPos = g.y - game.distance;
+                        if (gateCurrentPos < 120 && gateCurrentPos > 80) {
+                            if ((p.x < 50) === g.leftSide) {
+                                g.hit = true;
+                                if (g.type === 'plus') p.count += g.val;
+                                else if (g.type === 'mult') p.count *= g.val;
+                                else if (g.type === 'minus') p.count -= g.val;
+                                else if (g.type === 'div') p.count = Math.floor(p.count / g.val);
+                                updateVisuals(p);
+                                if (p.count <= 0) endGame(p.id === 'p1' ? 'p2' : 'p1', true);
+                                p.gates.filter(other => other.y === g.y).forEach(other => {
+                                    other.hit = true; other.el.style.opacity = '0';
+                                });
+                            }
+                        }
+                    }
+                });
+            });
+
+            if (game.active && game.distance > game.finish) endGame();
+            else if (game.active) requestAnimationFrame(update);
+        }
+
+        function endGame(winnerId = null, suddenDeath = false) {
+            game.active = false;
+            document.getElementById('win-screen').style.display = 'flex';
+            const msg = document.getElementById('winner-msg');
+            let winner = winnerId ? (winnerId === 'p1' ? {n:'MODRÝ', c:'#00d2ff'} : {n:'ZELENÝ', c:'#00ff88'}) :
+                         (p1.count > p2.count ? {n:'MODRÝ', c:'#00d2ff'} : {n:'ZELENÝ', c:'#00ff88'});
+            msg.innerText = (suddenDeath ? "KO!\n" : "") + winner.n + " VYHRÁL!";
+            msg.style.color = winner.c;
+        }
+
+        window.onkeydown = (e) => game.keys[e.key.toLowerCase()] = true;
+        window.onkeyup = (e) => game.keys[e.key.toLowerCase()] = false;
+    </script>
+</body>
+</html>
